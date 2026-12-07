@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SLS AI กล้องสด</title>
+<meta name="claude:search" content="ต้นแบบเครื่องมือวิเคราะห์การยืนขาเดียว (single leg stance) จากวิดีโอด้วย AI pose estimation ที่ทำงานในเบราว์เซอร์ ผู้ใช้เปิดกล้องสดหรืออัปโหลดคลิปถ่ายด้านหน้า เลือกขาที่ยืนและการเกาะพยุง (ไม่เกาะ เกาะหนึ่งหรือสองแขน) แล้วได้เวลายืน ค่าเชิงกรานตก (pelvic drop) ลำตัวเอียง knee FPPA และการแกว่งของสะโพก พร้อมกราฟ ประวัติการทดสอบ และตารางคัดลอก หน้าตาเหมือนใบรายงานผลทางคลินิก">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, quiet, exact — a measurement instrument, not a marketing page
+   IDEA: a lab report sheet clipped beside the video monitor
+   PICTURE: the patient video with the pelvic line drawn live over it
+   COLOUR and TYPE: white sheet, ink, vermilion for pelvis, cobalt for trunk; IBM Plex Sans Thai
+   LAYOUT: video left, live readout right; results sheet below; stacks under 760px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1114);--ink:light-dark(#121519,#e9ecef);--mute:light-dark(#5d6670,#9aa4ae);--line:light-dark(#dfe3e8,#262c33);--card:light-dark(#f6f7f9,#161a1f);--pel:#e4572e;--tr:#2f5bd3;--kn:#c9a400;--ok:#1f8a5b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,48px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.1;margin:0 0 6px;font-weight:600;text-wrap:balance}
+h2{font-size:22px;margin:0 0 12px;font-weight:600}
+.sub{color:var(--mute);margin:0;max-width:70ch}
+button,select,.file{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;cursor:pointer}
+button:focus-visible,select:focus-visible,.file:focus-within{outline:3px solid var(--tr);outline-offset:2px}
+button.pri,.file{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:500}
+button:disabled{opacity:.45;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:end;justify-content:space-between;padding-bottom:14px;border-bottom:2px solid var(--ink)}
+.tag{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:99px;padding:3px 10px;white-space:nowrap}
+.work{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;margin-top:20px}
+@media(max-width:760px){.work{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;background:#0b0d10;border-radius:14px;overflow:hidden;aspect-ratio:3/4;max-height:72vh;display:grid;place-items:center}
+.stage canvas{max-width:100%;max-height:100%;display:block}
+.empty{color:#c9d1d9;text-align:center;padding:24px;display:grid;gap:12px;justify-items:center}
+.empty svg{width:min(180px,40vw);height:auto}
+.prog{position:absolute;left:0;bottom:0;height:5px;background:var(--pel);width:0;transition:width .15s}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;align-items:center}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.file{position:relative;display:inline-flex;align-items:center}
+label.l{font-size:14px;color:var(--mute);display:flex;gap:6px;align-items:center}
+input[type=range]{width:100%;accent-color:var(--pel);min-height:32px}
+.opts{display:grid;gap:10px;margin-top:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.row>.k{font-size:14px;color:var(--mute);width:7.5em}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:var(--card);min-height:44px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:500}
+.ov{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:#fff;font-size:clamp(64px,16vw,140px);font-weight:600;text-shadow:0 2px 20px rgba(0,0,0,.6)}
+.hud{position:absolute;left:10px;top:10px;background:rgba(0,0,0,.62);color:#fff;border-radius:10px;padding:6px 12px;font-size:clamp(18px,3vw,26px);font-weight:600;font-variant-numeric:tabular-nums}
+.hud small{display:block;font-size:13px;font-weight:400;opacity:.85}
+</style>
+<header class="band" style="padding-bottom:0">
+  <div class="top">
+    <div>
+      <h1>วิเคราะห์การยืนขาเดียวจากวิดีโอ</h1>
+      <p class="sub">ใช้กล้องสดหรืออัปโหลดคลิปถ่ายด้านหน้าผู้ถูกทดสอบ ระบบจะจับท่าด้วย AI ในเครื่องของคุณ แล้ววัดเชิงกราน ลำตัว เข่า และการแกว่ง</p>
+    </div>
+    <span class="tag">ต้นแบบวิจัย · ไม่ใช่เครื่องมือแพทย์</span>
+  </div>
+</header>
+
+<main class="band" style="padding-top:0">
+<section class="work">
+  <div>
+    <div class="stage" id="stage">
+      <div class="empty" id="empty">
+        <svg viewBox="0 0 120 200" aria-hidden="true"><g fill="none" stroke="#c9d1d9" stroke-width="5" stroke-linecap="round"><circle cx="60" cy="24" r="14"/><path d="M60 40v56M60 52l-22 22M60 52l22 22"/><path d="M50 98 52 150 54 190M70 98 84 128 74 150"/></g><path d="M40 98h40" stroke="#e4572e" stroke-width="5" stroke-linecap="round"/><path d="M60 40v58" stroke="#2f5bd3" stroke-width="3" stroke-dasharray="4 5"/></svg>
+        <div id="emptyTxt">เปิดกล้องหรือเลือกวิดีโอเพื่อเริ่ม</div>
+      </div>
+      <canvas id="cv" hidden></canvas>
+      <div class="hud" id="hud" hidden></div>
+      <div class="ov" id="ov"></div>
+      <div class="prog" id="prog"></div>
+    </div>
+    <div class="opts">
+      <div class="row"><span class="k">แหล่งภาพ</span><div class="seg" id="segSrc"><button data-v="cam">กล้องสด</button><button data-v="file">อัปโหลดวิดีโอ</button></div></div>
+      <div class="row"><span class="k">ขาที่ยืน</span><div class="seg" id="segSide"><button data-v="L">ข้างซ้าย</button><button data-v="R">ข้างขวา</button></div></div>
+      <div class="row"><span class="k">การช่วยพยุง</span><div class="seg" id="segSup"><button data-v="0">ไม่ใช้แขนช่วย</button><button data-v="1">เกาะ 1 แขน</button><button data-v="2">เกาะ 2 แขน</button></div></div>
+      <div class="row" id="rowCam"><span class="k">กล้อง</span>
+        <button id="camOn">เปิดกล้อง</button><button id="flip" disabled>สลับกล้องหน้า/หลัง</button>
+        <label class="l">สูงสุด<select id="maxT"><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option></select></label>
+        <button class="pri" id="go" disabled>เริ่มทดสอบ</button></div>
+      <div class="row" id="rowFile" hidden><span class="k">วิดีโอ</span>
+        <label class="file">เลือก / ถ่ายวิดีโอ<input id="file" type="file" accept="video/*"></label>
+        <label class="l">fps<select id="fps"><option>30</option><option>15</option></select></label>
+        <button class="pri" id="run" disabled>วิเคราะห์</button></div>
+      <div class="row"><span class="k">โมเดล</span><select id="model" aria-label="โมเดล"><option value="0">Lite (เร็ว เหมาะกับกล้องสด)</option><option value="1">Full (แม่นกว่า)</option></select></div>
+    </div>
+    <div id="scrubWrap" hidden style="margin-top:10px"><input id="scrub" type="range" min="0" value="0" aria-label="เลื่อนดูทีละเฟรม"><div class="sub" id="scrubLbl" style="font-size:14px"></div></div>
+  </div>
+
+<style>
+.read{border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px;align-content:start;align-self:start}
+.st{font-size:14px;color:var(--mute)}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.m{background:var(--card);border-radius:10px;padding:10px 12px}
+.m b{display:block;font-size:clamp(26px,3.4vw,34px);font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m span{font-size:13px;color:var(--mute)}
+.m.p b{color:var(--pel)}.m.t b{color:var(--tr)}
+.note{font-size:14px;color:var(--mute);margin:0}
+</style>
+  <aside class="read" aria-live="polite">
+    <div class="st" id="status">กำลังโหลดโมเดล AI…</div>
+    <div class="big">
+      <div class="m"><span>เวลายืนขาเดียว</span><b id="vTime">–</b></div>
+      <div class="m p"><span>เชิงกรานตก (P95)</span><b id="vPel">–</b></div>
+      <div class="m t"><span>ลำตัวเอียงไปขายืน (P95)</span><b id="vTr">–</b></div>
+      <div class="m"><span>การแกว่งสะโพก (SD)</span><b id="vSw">–</b></div>
+    </div>
+    <p class="note">ค่าเชิงกราน <b style="color:var(--pel)">บวก</b> = ฝั่งขาที่ยกตกลง (Trendelenburg) · <b>ลบ</b> = hip hiking<br>ทุกมุมคิดเทียบกับช่วงยืนสองขาก่อนยกขา จึงตัดผลจากกล้องเอียงได้บางส่วน</p>
+  </aside>
+</section>
+
+<style>
+.res{margin-top:28px;border-top:1px solid var(--line);padding-top:22px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{text-align:right;white-space:nowrap;font-weight:500}
+th{font-size:14px;color:var(--mute);font-weight:500}
+.charts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:22px}
+@media(max-width:760px){.charts{grid-template-columns:minmax(0,1fr)}}
+.fig{position:relative;min-height:240px;border:1px solid var(--line);border-radius:12px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.cap{font-size:14px;color:var(--mute);margin:6px 0 0}
+.key i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
+.copy{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center}
+</style>
+<section class="res" id="res" hidden>
+  <h2 id="resTitle">ผลการวิเคราะห์</h2>
+  <table class="stack">
+    <thead><tr><th>ตัวชี้วัด</th><th>ค่า</th><th>ความหมาย</th></tr></thead>
+    <tbody id="tbl"></tbody>
+  </table>
+  <div class="charts">
+    <div><div class="fig" id="f1"><svg id="c1"></svg></div><p class="cap key">มุม (องศา) ตามเวลา<i style="background:var(--pel)"></i>เชิงกรานตก<i style="background:var(--tr)"></i>ลำตัวเอียง<i style="background:var(--kn)"></i>เข่า FPPA</p></div>
+    <div><div class="fig" id="f2"><svg id="c2"></svg></div><p class="cap">การแกว่งของกึ่งกลางสะโพกด้านข้าง (% ความกว้างสะโพก) · แถบจาง = ช่วงยืนขาเดียว</p></div>
+  </div>
+  <div class="copy">
+    <button id="cpSum">คัดลอกสรุป</button>
+    <button id="cpCsv">คัดลอกข้อมูลรายเฟรม (CSV)</button>
+    <span class="st" id="cpMsg"></span>
+  </div>
+</section>
+
+<section class="res" id="trialSec" hidden>
+  <h2>ประวัติการทดสอบในรอบนี้</h2>
+  <div class="scroll"><table><thead><tr><th>#</th><th>แหล่ง</th><th>ขายืน</th><th>พยุง</th><th>เวลา (s)</th><th>เชิงกราน P95</th><th>ลำตัว P95</th><th>เข่า P95</th><th>แกว่ง SD %</th><th>สิ้นสุด</th></tr></thead><tbody id="trialBody"></tbody></table></div>
+  <div class="copy"><button id="cpTrials">คัดลอกตาราง</button><button id="clrTrials">ล้างประวัติ</button><span class="st" id="cpMsg2"></span></div>
+</section>
+<style>
+.proto{margin-top:32px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+@media(max-width:760px){.proto{grid-template-columns:minmax(0,1fr)}}
+.proto ol,.proto ul{margin:0;padding-left:1.3em}.proto li{margin-bottom:6px}
+</style>
+<section class="proto">
+  <div>
+    <h2>วิธีถ่ายวิดีโอ</h2>
+    <ol>
+      <li>กล้องสด: กด "เปิดกล้อง" → "เริ่มทดสอบ" → นับถอยหลัง 3 วินาที · อัปโหลด: ถ่ายคลิปแล้วเลือกไฟล์</li>
+      <li>ตั้งมือถือบนขาตั้ง สูงระดับสะโพก ห่าง 2.5–3 ม. หันตรงด้านหน้าผู้ถูกทดสอบ ถ่ายแนวตั้ง</li>
+      <li>ให้เห็นทั้งตัวตั้งแต่ศีรษะถึงเท้า ฉากหลังเรียบ แสงพอ ใส่กางเกงขาสั้นหรือรัดรูป</li>
+      <li>เริ่มด้วยยืนสองขานิ่ง ๆ 2–3 วินาที มือเท้าเอว (ใช้เป็นค่าอ้างอิง)</li>
+      <li>เลือกขาที่ยืนและการช่วยพยุงก่อนเริ่ม ถ้าเกาะ ให้เกาะโต๊ะหรือราวด้านข้าง ไม่บังสะโพก</li>
+      <li>ยกขาอีกข้างงอเข่าไปด้านหลัง ยืนให้นานที่สุด แล้ววางเท้าลง ระบบจะหยุดจับเวลาเอง</li>
+      <li>หนึ่งคลิปต่อหนึ่งขา และให้คนเดียวอยู่ในเฟรม</li>
+    </ol>
+  </div>
+  <div>
+    <h2>วิธีคำนวณ</h2>
+    <ul>
+      <li><b>ยกขา / วางขา</b>: ดูจากความต่างความสูงข้อเท้าสองข้าง เกิน 5% ของความยาวขา</li>
+      <li><b>เชิงกรานตก</b>: มุมเส้นสะโพกซ้าย–ขวาเทียบแนวนอน ลบค่าช่วงยืนสองขา</li>
+      <li><b>ลำตัวเอียง</b>: เส้นกึ่งกลางสะโพก–กึ่งกลางไหล่ เทียบแนวดิ่ง</li>
+      <li><b>เข่า FPPA</b>: 180° ลบมุมสะโพก–เข่า–ข้อเท้าของขายืน ค่าบวก = valgus</li>
+      <li><b>การแกว่ง</b>: SD, ช่วงกว้าง และความเร็วเฉลี่ยของกึ่งกลางสะโพกแนวซ้าย–ขวา</li>
+      <li>วิดีโอไม่ถูกส่งออกจากเครื่อง ประมวลผลทั้งหมดในเบราว์เซอร์ (MediaPipe Pose)</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<video id="vid" playsinline muted preload="auto" style="display:none"></video>
+<script>window.__CDN=true</script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const vid=$('vid'),cv=$('cv'),ctx=cv.getContext('2d');
+const D=180/Math.PI,deg=r=>r*D;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+const med=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0};
+const mean=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:0;
+const sd=a=>{const m=mean(a);return Math.sqrt(mean(a.map(x=>(x-m)**2)))};
+const pct=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.min(s.length-1,Math.floor(p*s.length))]:0};
+const f1=x=>(x>=0?'+':'')+x.toFixed(1);
+let pose=null,ready=false,busy=false,frames=[],A=null,pending=null,lastR=null,vw=0,vh=0,curMC=-1;
+const CDN=!!window.__CDN,CDNB='https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/';
+const ST={src:CDN?'cam':'file',side:'L',sup:0};const SUP=['ไม่ใช้แขนช่วย','เกาะ 1 แขน','เกาะ 2 แขน'],SIDE={L:'ซ้าย',R:'ขวา'};
+let cam=null,facing='environment',camBusy=false,rec=null,trials=[];
+const SK=[[11,12],[11,23],[12,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32],[11,13],[13,15],[12,14],[14,16]];
+
+function status(t){$('status').textContent=t}
+
+const MPF={'pose_solution_packed_assets.data':'a_data','pose_web.binarypb':'a_pb','pose_landmark_full.tflite':'a_full','pose_landmark_lite.tflite':'a_lite'};
+self.__MPBUF=self.__MPBUF||{};
+function loadAsset(name){
+  if(self.__MPBUF[name])return Promise.resolve();
+  return new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='mp/'+MPF[name]+'.js';
+    sc.onload=()=>{const b=atob(self.__MPA[name]),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);self.__MPBUF[name]=u.buffer;delete self.__MPA[name];res()};
+    sc.onerror=()=>rej(new Error('โหลด '+name+' ไม่ได้'));document.head.appendChild(sc)});
+}
+const ofetch=window.fetch.bind(window);
+window.fetch=(u,...r)=>{const k=String(u&&u.url||u).split('/').pop();const b=self.__MPBUF[k];return b?Promise.resolve(new Response(b.slice(0))):ofetch(u,...r)};
+async function initPose(mc){
+  if(!window.Pose){status('โหลดไลบรารีไม่สำเร็จ');return}
+  if(mc===curMC&&ready)return;
+  status('กำลังโหลดโมเดล AI (ครั้งแรกใช้เวลาสักครู่)…');
+  if(!CDN)await Promise.all(['pose_solution_packed_assets.data','pose_web.binarypb',mc?'pose_landmark_full.tflite':'pose_landmark_lite.tflite'].map(loadAsset));
+  if(!pose){
+    pose=new Pose({locateFile:f=>(CDN?CDNB:'mp/')+f});
+    pose.onResults(r=>{lastR=r;if(pending){const p=pending;pending=null;p(r)}else if(cam)onCam(r)});
+  }
+  pose.setOptions({modelComplexity:mc,smoothLandmarks:true,enableSegmentation:false,minDetectionConfidence:.5,minTrackingConfidence:.5});
+  await pose.initialize();
+  curMC=mc;ready=true;status('โมเดลพร้อม');
+}
+function seg(id,key,cb){const g=$(id);const set=v=>{ST[key]=key==='sup'?+v:v;for(const b of g.children)b.setAttribute('aria-pressed',b.dataset.v==String(v));cb&&cb()};
+  g.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!rec&&!busy)set(b.dataset.v)});set(ST[key])}
+seg('segSide','side');seg('segSup','sup');
+seg('segSrc','src',()=>{$('rowCam').hidden=ST.src!=='cam';$('rowFile').hidden=ST.src!=='file';if(ST.src!=='cam')stopCam();$('scrubWrap').hidden=true;
+  $('emptyTxt').textContent=ST.src==='cam'?'กด "เปิดกล้อง" แล้วให้เห็นทั้งตัว':'เลือกหรือถ่ายวิดีโอเพื่อเริ่ม'});
+initPose(+$('model').value).then(()=>{status('โมเดลพร้อม · '+(ST.src==='cam'?'เปิดกล้องเพื่อเริ่ม':'เลือกวิดีโอเพื่อเริ่ม'));$('run').disabled=!vid.src;$('go').disabled=!cam}).catch(e=>status('โหลดโมเดลไม่สำเร็จ: '+e.message));
+$('model').addEventListener('change',()=>{if(!busy&&!rec){ready=false;initPose(+$('model').value).then(()=>status('เปลี่ยนโมเดลแล้ว')).catch(e=>status(e.message))}});
+
+/* ---------- live camera ---------- */
+async function startCam(){
+  stopCam();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('เบราว์เซอร์นี้เปิดกล้องไม่ได้ (ต้องเปิดผ่าน https)');return}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:720},height:{ideal:1280}}});
+    if(vid.src&&!vid.srcObject){URL.revokeObjectURL(vid.src);vid.removeAttribute('src')}
+    vid.srcObject=st;await vid.play();cam=st;
+    vw=vid.videoWidth;vh=vid.videoHeight;cv.width=vw;cv.height=vh;$('stage').style.aspectRatio=vw+'/'+vh;
+    $('empty').hidden=true;cv.hidden=false;$('flip').disabled=false;$('go').disabled=!ready;$('camOn').textContent='ปิดกล้อง';
+    status('กล้องพร้อม · จัดให้เห็นทั้งตัว แล้วกด "เริ่มทดสอบ"');if(pose)pose.reset();camLoop();
+  }catch(e){status(CDN?'เปิดกล้องไม่ได้: '+e.message:'หน้าต่างนี้ของ Claude ไม่อนุญาตให้ใช้กล้อง ใช้ไฟล์เวอร์ชันกล้องสด หรือเลือก "อัปโหลดวิดีโอ"')}
+}
+function stopCam(){
+  if(rec)endRec('หยุดโดยผู้ใช้');
+  if(cam){cam.getTracks().forEach(t=>t.stop());cam=null;vid.srcObject=null}
+  $('camOn').textContent='เปิดกล้อง';$('flip').disabled=true;$('go').disabled=true;$('hud').hidden=true;
+}
+function camLoop(){
+  if(!cam)return;
+  if(ready&&!camBusy&&vid.readyState>=2){camBusy=true;pose.send({image:vid},performance.now()).catch(()=>{}).finally(()=>camBusy=false)}
+  requestAnimationFrame(camLoop);
+}
+$('camOn').addEventListener('click',()=>cam?stopCam():startCam());
+$('flip').addEventListener('click',()=>{facing=facing==='user'?'environment':'user';startCam()});
+$('go').addEventListener('click',()=>{if(rec){endRec('หยุดโดยผู้ใช้');return}startRec()});
+
+function startRec(){
+  frames=[];A=null;$('res').hidden=true;$('scrubWrap').hidden=true;
+  rec={phase:'count',t0:performance.now()+3000,legs:[],run:0,lift:-1,down:0,maxT:+$('maxT').value};
+  $('go').textContent='หยุด';status('เตรียมตัว: ยืนสองขานิ่ง ๆ มือเท้าเอว');
+}
+function onCam(r){
+  const now=performance.now();
+  if(!rec){const f=raw(0,r.poseLandmarks);draw(f,null,r.image);$('ov').textContent='';
+    $('hud').hidden=!f.ok;if(f.ok)$('hud').innerHTML=`${f1(f.obl)}°<small>เชิงกราน (ดิบ)</small>`;return}
+  if(rec.phase==='count'){const c=Math.ceil((rec.t0-now)/1000);draw(raw(0,r.poseLandmarks),null,r.image);
+    if(c>0){$('ov').textContent=c;return}$('ov').textContent='';rec.phase='base';status('ยืนสองขา 2 วินาที แล้วยกขา'+(ST.side==='L'?'ขวา':'ซ้าย')+'ขึ้น')}
+  const t=(now-rec.t0)/1000,f=raw(t,r.poseLandmarks);frames.push(f);
+  let live=null;
+  if(f.ok){
+    if(rec.legs.length<40)rec.legs.push(f.leg);const leg=med(rec.legs),want=ST.side==='L'?1:-1;
+    if(rec.phase==='base'){
+      const up=t>1.2&&Math.abs(f.dA)>.05*leg&&Math.sign(f.dA)===want;rec.run=up?rec.run+1:0;
+      if(rec.run>=4){rec.phase='sls';rec.lift=frames.length-4;rec.tl=frames[rec.lift].t;
+        const b=frames.slice(0,rec.lift).filter(x=>x.ok&&Math.abs(x.dA)<.025*leg);rec.B=b.length?mean(b.map(x=>x.obl)):f.obl;status('กำลังจับเวลา…')}
+      else if(t>20){endRec('ไม่พบการยกขาภายใน 20 วินาที');return}
+    }else{
+      const sgn=ST.side==='L'?-1:1;live=(f.obl-rec.B)*sgn;
+      const dn=Math.abs(f.dA)<.025*leg||Math.sign(f.dA)!==want;rec.down=dn?rec.down+1:0;
+      if(rec.down>=5){endRec('วางเท้าลง');return}
+    }
+  }
+  if(rec.phase==='sls'&&t-rec.tl>=rec.maxT){endRec('ครบเวลาสูงสุด');return}
+  draw(f,live!=null?{drop:live}:null,r.image);
+  $('hud').hidden=false;
+  $('hud').innerHTML=rec.phase==='sls'?`${(t-rec.tl).toFixed(1)} s<small>เชิงกราน ${live!=null?f1(live)+'°':'–'}</small>`:`พร้อม<small>รอยกขา</small>`;
+}
+function endRec(why){
+  const fr=frames,n=fr.length;rec=null;$('go').textContent='เริ่มทดสอบ';$('ov').textContent='';
+  const fps=n>1?(n-1)/Math.max(.001,fr[n-1].t-fr[0].t):30;
+  A=analyze(fr,ST.side,fps);if(!A.err&&A.endBy==='สิ้นสุดวิดีโอ')A.endBy=why;
+  if(A.err&&why!=='วางเท้าลง')A.err=why+' · '+A.err;
+  report();
+}
+
+$('file').addEventListener('change',e=>{
+  const f=e.target.files[0];if(!f)return;
+  stopCam();if(vid.src)URL.revokeObjectURL(vid.src);
+  vid.src=URL.createObjectURL(f);vid.load();
+  vid.onloadeddata=async()=>{
+    vw=vid.videoWidth;vh=vid.videoHeight;cv.width=vw;cv.height=vh;
+    $('stage').style.aspectRatio=vw+'/'+vh;$('empty').hidden=true;cv.hidden=false;
+    try{await vid.play();vid.pause()}catch(_){}
+    vid.currentTime=0;await seeked();ctx.drawImage(vid,0,0,vw,vh);
+    status(`วิดีโอ ${vid.duration.toFixed(1)} วินาที · ${vw}×${vh}`+(ready?' · กด "วิเคราะห์"':' · รอโมเดล…'));
+    $('run').disabled=!ready;$('res').hidden=true;$('scrubWrap').hidden=true;
+  };
+});
+
+function seeked(){return new Promise(r=>{let done=false;const f=()=>{if(!done){done=true;vid.removeEventListener('seeked',f);r()}};vid.addEventListener('seeked',f);setTimeout(f,1500)})}
+function detect(t){return new Promise(r=>{pending=r;pose.send({image:vid},t*1000).catch(()=>{pending=null;r(null)})})}
+
+function raw(t,lm){
+  if(!lm)return{t,ok:false};
+  const P=i=>({x:lm[i].x*vw,y:lm[i].y*vh,v:lm[i].visibility||0});
+  const L={h:P(23),k:P(25),a:P(27),s:P(11),w:P(15)},R={h:P(24),k:P(26),a:P(28),s:P(12),w:P(16)};
+  const mh=mid(L.h,R.h),ms=mid(L.s,R.s);
+  return{t,ok:true,L,R,mhx:mh.x,hipW:dist(L.h,R.h),leg:(dist(L.h,L.a)+dist(R.h,R.a))/2,
+    obl:deg(Math.atan2(L.h.y-R.h.y,Math.abs(L.h.x-R.h.x))),
+    trunk:deg(Math.atan2(ms.x-mh.x,mh.y-ms.y)),
+    dA:L.a.y-R.a.y,vis:mean([11,12,23,24,25,26,27,28].map(i=>lm[i].visibility||0)),lm};
+}
+
+$('run').addEventListener('click',async()=>{
+  if(busy||!ready)return;busy=true;$('run').disabled=true;$('file').disabled=true;
+  try{
+    const mc=+$('model').value;await initPose(mc);pose.reset();
+    const fps=+$('fps').value,dur=vid.duration,n=Math.max(1,Math.floor(dur*fps));
+    frames=[];A=null;$('res').hidden=true;
+    for(let i=0;i<n;i++){
+      const t=i/fps;vid.currentTime=t;await seeked();
+      const r=await detect(t);
+      const fr=raw(t,r&&r.poseLandmarks);frames.push(fr);draw(fr,null);
+      $('prog').style.width=(100*(i+1)/n)+'%';
+      if(i%3===0)status(`กำลังวิเคราะห์ ${i+1}/${n} เฟรม`+(fr.ok?` · เชิงกราน ${f1(fr.obl)}° (ดิบ)`:' · ไม่พบคน'));
+    }
+    A=analyze(frames,ST.side,fps);
+    report();
+  }catch(e){status('เกิดข้อผิดพลาด: '+e.message)}
+  busy=false;$('run').disabled=false;$('file').disabled=false;setTimeout(()=>$('prog').style.width='0',600);
+});
+
+function analyze(F,choice,fps){
+  const ok=F.filter(f=>f.ok);
+  if(ok.length<10)return{err:'พบคนในวิดีโอน้อยเกินไป ลองถ่ายให้เห็นทั้งตัวและแสงพอ'};
+  const leg=med(ok.map(f=>f.leg)),up=.05*leg,dn=.025*leg;
+  const want=choice==='L'?1:choice==='R'?-1:0;
+  let lift=-1;
+  for(let i=0;i+3<F.length;i++){
+    let g=true;for(let k=0;k<4;k++){const f=F[i+k];if(!f.ok||Math.abs(f.dA)<=up||(want&&Math.sign(f.dA)!==want)||Math.sign(f.dA)!==Math.sign(F[i].dA)){g=false;break}}
+    if(g){lift=i;break}
+  }
+  if(lift<0)return{err:'ไม่พบช่วงยกขา ตรวจว่าเห็นเท้าทั้งสองข้าง'+(want?' และเลือกขายืนถูกข้าง':'')};
+  const swing=F[lift].dA>0?'R':'L',stance=swing==='R'?'L':'R';
+  let base=F.slice(0,lift).filter(f=>f.ok&&Math.abs(f.dA)<dn),baseNote='';
+  if(base.length<5){base=F.slice(0,lift).filter(f=>f.ok).slice(-10);baseNote=base.length?'ช่วงยืนสองขาสั้นมาก ค่าอ้างอิงอาจคลาด':'ไม่มีช่วงยืนสองขา ใช้มุมดิบ (ไม่หักค่าอ้างอิง)'}
+  const B={obl:mean(base.map(f=>f.obl)),trunk:mean(base.map(f=>f.trunk)),hipW:med((base.length?base:ok).map(f=>f.hipW))};
+  let end=F.length,endBy='สิ้นสุดวิดีโอ';
+  for(let j=lift+4;j+4<F.length;j++){
+    let g=true;for(let k=0;k<5;k++){const f=F[j+k];if(!f.ok||(Math.abs(f.dA)>=dn&&Math.sign(f.dA)===Math.sign(F[lift].dA))){g=false;break}}
+    if(g){end=j;endBy='วางเท้าลง';break}
+  }
+  const sgn=swing==='L'?1:-1;
+  const per=F.map((f,i)=>{
+    if(!f.ok)return null;
+    const st=stance==='L'?f.L:f.R,sw=stance==='L'?f.R:f.L,dir=Math.sign(st.h.x-sw.h.x)||1;
+    const drop=(f.obl-(base.length?B.obl:0))*sgn,lean=(f.trunk-(base.length?B.trunk:0))*dir;
+    const u={x:st.h.x-st.k.x,y:st.h.y-st.k.y},v={x:st.a.x-st.k.x,y:st.a.y-st.k.y};
+    const ang=deg(Math.acos(Math.max(-1,Math.min(1,(u.x*v.x+u.y*v.y)/(Math.hypot(u.x,u.y)*Math.hypot(v.x,v.y)||1)))));
+    const xl=st.h.x+(st.a.x-st.h.x)*(st.k.y-st.h.y)/((st.a.y-st.h.y)||1);
+    const knee=(180-ang)*(((st.k.x-xl)*-dir)>=0?1:-1);
+    const ms=mid(f.L.s,f.R.s),sw2=Math.abs(f.L.s.x-f.R.s.x)/2;
+    const arms=[f.L.w,f.R.w].some(w=>Math.abs(w.x-ms.x)>sw2+.35*B.hipW);
+    return{drop,lean,knee,arms,phase:i>=lift&&i<end?'SLS':'DLS'};
+  });
+  const S=[];for(let i=lift;i<end;i++)if(per[i])S.push({i,...per[i],x:F[i].mhx});
+  const xs=S.map(s=>s.x/B.hipW*100),mx=mean(xs);
+  let path=0;for(let k=1;k<xs.length;k++)path+=Math.abs(xs[k]-xs[k-1]);
+  const time=(end<F.length?F[end].t:F[F.length-1].t+1/fps)-F[lift].t;
+  const quality=ok.length/F.length*100,vis=mean(ok.map(f=>f.vis))*100;
+  return{lift,end,endBy,swing,stance,baseNote,B,per,S,fps,time,
+    pel:{m:mean(S.map(s=>s.drop)),p95:pct(S.map(s=>s.drop),.95),min:Math.min(...S.map(s=>s.drop))},
+    tr:{m:mean(S.map(s=>s.lean)),p95:pct(S.map(s=>s.lean),.95)},
+    kn:{m:mean(S.map(s=>s.knee)),p95:pct(S.map(s=>s.knee),.95)},
+    sway:{sd:sd(xs),rng:xs.length?Math.max(...xs)-Math.min(...xs):0,vel:time>0?path/time:0,
+      xs:F.map((f,i)=>f.ok?f.mhx/B.hipW*100-mx:null)},
+    arms:S.length?S.filter(s=>s.arms).length/S.length*100:0,quality,vis};
+}
+window.__analyze=analyze;
+
+function report(){
+  if(!A||A.err){status(A?A.err:'');return}
+  const side={L:'ซ้าย',R:'ขวา'};
+  status(`เสร็จแล้ว · ยืนขา${side[A.stance]} · ${SUP[ST.sup]} · ${A.endBy}`);
+  $('vTime').textContent=A.time.toFixed(1)+' s';
+  $('vPel').textContent=f1(A.pel.p95)+'°';
+  $('vTr').textContent=f1(A.tr.p95)+'°';
+  $('vSw').textContent=A.sway.sd.toFixed(1)+'%';
+  const rows=[
+    ['ขาที่ยืน',side[A.stance],'ตามที่เลือก'],
+    ['การช่วยพยุง',SUP[ST.sup],ST.sup?'ค่าการแกว่งและเชิงกรานจะน้อยกว่าการยืนอิสระ':'ยืนอิสระ'],
+    ['เวลายืนขาเดียว',A.time.toFixed(1)+' s','สิ้นสุดเพราะ'+A.endBy],
+    ['เชิงกรานตก เฉลี่ย / P95',f1(A.pel.m)+'° / '+f1(A.pel.p95)+'°','บวก = ฝั่งขาที่ยกตก (Trendelenburg)'],
+    ['เชิงกราน ต่ำสุด',f1(A.pel.min)+'°','ลบมาก = ยกสะโพกขึ้น (hip hiking)'],
+    ['ลำตัวเอียงไปขายืน เฉลี่ย / P95',f1(A.tr.m)+'° / '+f1(A.tr.p95)+'°','บวกมาก = compensated Trendelenburg'],
+    ['เข่าขายืน FPPA เฉลี่ย / P95',f1(A.kn.m)+'° / '+f1(A.kn.p95)+'°','บวก = valgus · ลบ = varus'],
+    ['การแกว่งสะโพก SD / ช่วงกว้าง',A.sway.sd.toFixed(1)+'% / '+A.sway.rng.toFixed(1)+'%','% ของความกว้างสะโพก'],
+    ['ความเร็วการแกว่งเฉลี่ย',A.sway.vel.toFixed(1)+' %/s','ระยะทางรวม ÷ เวลา'],
+    ...(ST.sup?[]:[['เวลาที่กางแขนช่วย',A.arms.toFixed(0)+'%','ควรเท้าเอวตลอด']]),
+    ['คุณภาพการจับท่า',A.quality.toFixed(0)+'% เฟรม · vis '+A.vis.toFixed(0)+'%',A.baseNote||'มีช่วงยืนสองขาเป็นค่าอ้างอิง']
+  ];
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  $('tbl').innerHTML=rows.map(r=>`<tr><td>${esc(r[0])}</td><td class="n">${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
+  $('res').hidden=false;
+  if(!cam){const sc=$('scrub');sc.max=frames.length-1;sc.value=A.lift;$('scrubWrap').hidden=false;showFrame(A.lift)}
+  drawCharts();
+  trials.push({n:trials.length+1,src:cam?'กล้องสด':'วิดีโอ',side:side[A.stance],sup:SUP[ST.sup],time:A.time,pel:A.pel.p95,tr:A.tr.p95,kn:A.kn.p95,sw:A.sway.sd,end:A.endBy});
+  renderTrials();
+}
+
+function draw(f,p,img){
+  ctx.drawImage(img||vid,0,0,vw,vh);
+  if(!f||!f.ok)return;
+  const lw=Math.max(2,vw/220),P=i=>({x:f.lm[i].x*vw,y:f.lm[i].y*vh});
+  ctx.lineCap='round';
+  for(const[a,b]of SK){const A1=P(a),B1=P(b);ctx.strokeStyle='rgba(0,0,0,.55)';ctx.lineWidth=lw*2.2;ln(A1,B1);ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=lw;ln(A1,B1)}
+  const mh=mid(f.L.h,f.R.h),ms=mid(f.L.s,f.R.s);
+  if(A&&!A.err){const st=A.stance==='L'?f.L:f.R;ctx.strokeStyle='#c9a400';ctx.lineWidth=lw*1.6;ln(st.h,st.k);ln(st.k,st.a)}
+  ctx.strokeStyle='#2f5bd3';ctx.lineWidth=lw*1.6;ln(mh,ms);
+  ctx.strokeStyle='#e4572e';ctx.lineWidth=lw*2.4;ln(f.L.h,f.R.h);
+  const val=p?f1(p.drop)+'°':f1(f.obl)+'°';if(cam&&!p)return;
+  const fs=Math.max(14,vw/22);ctx.font=`600 ${fs}px "IBM Plex Sans Thai",sans-serif`;
+  const tx=Math.min(vw-fs*4,Math.max(f.L.h.x,f.R.h.x)+fs*.6),ty=mh.y;
+  ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(tx-6,ty-fs,ctx.measureText(val).width+12,fs*1.35);
+  ctx.fillStyle='#ff8a65';ctx.fillText(val,tx,ty+fs*.2);
+}
+function ln(a,b){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}
+
+let seeking=false,want=-1;
+async function showFrame(i){
+  want=i;if(seeking)return;seeking=true;
+  while(want>=0){const k=want;want=-1;vid.currentTime=frames[k].t;await seeked();const p=A&&!A.err?A.per[k]:null;draw(frames[k],p);
+    $('scrubLbl').textContent=`${frames[k].t.toFixed(2)} s · ${p?(p.phase==='SLS'?'ยืนขาเดียว':'ยืนสองขา')+` · เชิงกราน ${f1(p.drop)}° · ลำตัว ${f1(p.lean)}° · เข่า ${f1(p.knee)}°`:'ไม่พบคน'}`}
+  seeking=false;
+}
+$('scrub').addEventListener('input',e=>showFrame(+e.target.value));
+
+function chart(svg,series,yl){
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W||!A)return;
+  const pad={l:W<520?34:44,r:12,t:12,b:28},t0=frames[0].t,t1=frames[frames.length-1].t||1;
+  const all=series.flatMap(s=>s.v.filter(v=>v!=null));let lo=Math.min(0,...all),hi=Math.max(0,...all);if(hi-lo<4){hi+=2;lo-=2}
+  const X=t=>pad.l+(t-t0)/(t1-t0||1)*(W-pad.l-pad.r),Y=v=>pad.t+(hi-v)/(hi-lo)*(H-pad.t-pad.b);
+  const step=Math.pow(10,Math.floor(Math.log10((hi-lo)/3))),ticks=[];for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step)ticks.push(+v.toFixed(6));
+  const tk=(ticks.length>6?ticks.filter((_,i)=>i%2===0):ticks);
+  let s=`<rect x="${X(frames[A.lift].t)}" y="${pad.t}" width="${X(frames[Math.min(A.end,frames.length)-1].t)-X(frames[A.lift].t)}" height="${H-pad.t-pad.b}" fill="currentColor" opacity=".07"/>`;
+  s+=tk.map(v=>`<line x1="${pad.l}" x2="${W-pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity="${v===0?.5:.12}"/><text x="${pad.l-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="currentColor" opacity=".7">${v}</text>`).join('');
+  const nt=W<520?3:6;for(let k=0;k<=nt;k++){const t=t0+(t1-t0)*k/nt;s+=`<text x="${X(t)}" y="${H-8}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".7">${t.toFixed(1)}s</text>`}
+  for(const se of series){let d='',pen=false;se.v.forEach((v,i)=>{if(v==null){pen=false;return}d+=(pen?'L':'M')+X(frames[i].t).toFixed(1)+' '+Y(v).toFixed(1);pen=true});s+=`<path d="${d}" fill="none" stroke="${se.c}" stroke-width="2" stroke-linejoin="round"/>`}
+  s+=`<text x="${pad.l+4}" y="${pad.t+12}" font-size="12" fill="currentColor" opacity=".7">${yl}</text>`;
+  svg.innerHTML=s;svg.style.color='var(--ink)';
+}
+function drawCharts(){
+  if(!A||A.err)return;
+  const v=k=>A.per.map((p,i)=>p&&i>=A.lift&&i<A.end?p[k]:null);
+  chart($('c1'),[{v:v('knee'),c:'#c9a400'},{v:v('lean'),c:'#2f5bd3'},{v:v('drop'),c:'#e4572e'}],'องศา');
+  chart($('c2'),[{v:A.sway.xs,c:'var(--ink)'}],'% สะโพก');
+}
+function renderTrials(){
+  $('trialSec').hidden=!trials.length;
+  $('trialBody').innerHTML=trials.map(t=>`<tr><td>${t.n}</td><td>${t.src}</td><td>${t.side}</td><td>${t.sup}</td><td class="n">${t.time.toFixed(1)}</td><td class="n">${f1(t.pel)}°</td><td class="n">${f1(t.tr)}°</td><td class="n">${f1(t.kn)}°</td><td class="n">${t.sw.toFixed(1)}</td><td>${t.end}</td></tr>`).join('');
+}
+$('clrTrials').addEventListener('click',()=>{trials=[];renderTrials()});
+$('cpTrials').addEventListener('click',async()=>{const txt=['#\tแหล่ง\tขายืน\tพยุง\tเวลา_s\tเชิงกราน_P95\tลำตัว_P95\tเข่า_P95\tแกว่ง_SD\tสิ้นสุด',...trials.map(t=>[t.n,t.src,t.side,t.sup,t.time.toFixed(1),t.pel.toFixed(1),t.tr.toFixed(1),t.kn.toFixed(1),t.sw.toFixed(1),t.end].join('\t'))].join('\n');
+  try{await navigator.clipboard.writeText(txt);$('cpMsg2').textContent='คัดลอกแล้ว'}catch(_){$('cpMsg2').textContent='คัดลอกไม่ได้'}setTimeout(()=>$('cpMsg2').textContent='',2500)});
+const ro=new ResizeObserver(drawCharts);ro.observe($('f1'));ro.observe($('f2'));
+
+async function copy(txt){try{await navigator.clipboard.writeText(txt);$('cpMsg').textContent='คัดลอกแล้ว'}catch(_){$('cpMsg').textContent='คัดลอกไม่ได้ในหน้าต่างนี้'}setTimeout(()=>$('cpMsg').textContent='',2500)}
+$('cpSum').addEventListener('click',()=>copy([...document.querySelectorAll('#tbl tr')].map(r=>[...r.cells].map(c=>c.textContent).join('\t')).join('\n')));
+$('cpCsv').addEventListener('click',()=>{
+  if(!A||A.err)return;
+  const h='time_s,detected,phase,pelvic_drop_deg,trunk_lean_deg,knee_fppa_deg,sway_pct_hipwidth,arms_out,visibility';
+  copy(h+'\n'+frames.map((f,i)=>{const p=A.per[i];return[f.t.toFixed(3),f.ok?1:0,p?p.phase:'',p?p.drop.toFixed(2):'',p?p.lean.toFixed(2):'',p?p.knee.toFixed(2):'',A.sway.xs[i]!=null?A.sway.xs[i].toFixed(2):'',p?+p.arms:'',f.ok?f.vis.toFixed(2):''].join(',')}).join('\n'));
+});
+}
+</script>
+</body>
+</html>
