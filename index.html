@@ -56,6 +56,17 @@ input[type=range]{width:100%;accent-color:var(--pel);min-height:32px}
 .ov{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:#fff;font-size:clamp(64px,16vw,140px);font-weight:600;text-shadow:0 2px 20px rgba(0,0,0,.6)}
 .hud{position:absolute;left:10px;top:10px;background:rgba(0,0,0,.62);color:#fff;border-radius:10px;padding:6px 12px;font-size:clamp(18px,3vw,26px);font-weight:600;font-variant-numeric:tabular-nums}
 .hud small{display:block;font-size:13px;font-weight:400;opacity:.85}
+.fit{position:absolute;right:10px;top:10px;border-radius:99px;padding:6px 12px;font-size:14px;font-weight:500;color:#fff;background:rgba(0,0,0,.62)}
+.fit.good{background:#1f8a5b}.fit.bad{background:#c2410c}
+.lbar,.lstat{display:none}
+body.live{overflow:hidden}
+body.live .stage{position:fixed;inset:0;z-index:50;max-height:none;height:100dvh;width:100vw;border-radius:0;aspect-ratio:auto!important}
+body.live .stage canvas{width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
+body.live .hud{top:calc(10px + env(safe-area-inset-top))}body.live .fit{top:calc(10px + env(safe-area-inset-top))}
+body.live .lstat{display:block;position:absolute;left:10px;right:10px;bottom:calc(86px + env(safe-area-inset-bottom));text-align:center;color:#fff;font-size:15px;text-shadow:0 1px 6px #000}
+body.live .lbar{display:flex;position:absolute;left:0;right:0;bottom:0;gap:10px;justify-content:center;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.7))}
+.lbar button{min-height:56px;min-width:56px;border-radius:14px;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:16px;padding:8px 16px}
+.lbar .rec{background:#e4572e;font-weight:600;min-width:140px;font-size:18px}
 </style>
 <header class="band" style="padding-bottom:0">
   <div class="top">
@@ -78,6 +89,9 @@ input[type=range]{width:100%;accent-color:var(--pel);min-height:32px}
       <canvas id="cv" hidden></canvas>
       <div class="hud" id="hud" hidden></div>
       <div class="ov" id="ov"></div>
+      <div class="fit" id="fit" hidden></div>
+      <div class="lstat" id="lstat"></div>
+      <div class="lbar"><button id="lExit" aria-label="ออกจากโหมดเต็มจอ">ออก</button><button class="rec" id="lGo">เริ่มทดสอบ</button><button id="lFlip">สลับกล้อง</button></div>
       <div class="prog" id="prog"></div>
     </div>
     <div class="opts">
@@ -87,7 +101,7 @@ input[type=range]{width:100%;accent-color:var(--pel);min-height:32px}
       <div class="row" id="rowCam"><span class="k">กล้อง</span>
         <button id="camOn">เปิดกล้อง</button><button id="flip" disabled>สลับกล้องหน้า/หลัง</button>
         <label class="l">สูงสุด<select id="maxT"><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option></select></label>
-        <button class="pri" id="go" disabled>เริ่มทดสอบ</button></div>
+        <button class="pri" id="go" disabled>เริ่มทดสอบ</button><button id="full" disabled>เต็มจอ</button></div>
       <div class="row" id="rowFile" hidden><span class="k">วิดีโอ</span>
         <label class="file">เลือก / ถ่ายวิดีโอ<input id="file" type="file" accept="video/*"></label>
         <label class="l">fps<select id="fps"><option>30</option><option>15</option></select></label>
@@ -204,10 +218,13 @@ const f1=x=>(x>=0?'+':'')+x.toFixed(1);
 let pose=null,ready=false,busy=false,frames=[],A=null,pending=null,lastR=null,vw=0,vh=0,curMC=-1;
 const CDN=!!window.__CDN,CDNB='https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/';
 const ST={src:CDN?'cam':'file',side:'L',sup:0};const SUP=['ไม่ใช้แขนช่วย','เกาะ 1 แขน','เกาะ 2 แขน'],SIDE={L:'ซ้าย',R:'ขวา'};
-let cam=null,facing='environment',camBusy=false,rec=null,trials=[];
+let showRes=false,cam=null,facing='environment',camBusy=false,rec=null,trials=[];
 const SK=[[11,12],[11,23],[12,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32],[11,13],[13,15],[12,14],[14,16]];
 
-function status(t){$('status').textContent=t}
+function status(t){$('status').textContent=t;const l=document.getElementById('lstat');if(l)l.textContent=t}
+function setGo(t){$('go').textContent=t;$('lGo').textContent=t}
+function enterLive(){document.body.classList.add('live')}
+function exitLive(){document.body.classList.remove('live')}
 
 const MPF={'pose_solution_packed_assets.data':'a_data','pose_web.binarypb':'a_pb','pose_landmark_full.tflite':'a_full','pose_landmark_lite.tflite':'a_lite'};
 self.__MPBUF=self.__MPBUF||{};
@@ -250,13 +267,14 @@ async function startCam(){
     vid.srcObject=st;await vid.play();cam=st;
     vw=vid.videoWidth;vh=vid.videoHeight;cv.width=vw;cv.height=vh;$('stage').style.aspectRatio=vw+'/'+vh;
     $('empty').hidden=true;cv.hidden=false;$('flip').disabled=false;$('go').disabled=!ready;$('camOn').textContent='ปิดกล้อง';
-    status('กล้องพร้อม · จัดให้เห็นทั้งตัว แล้วกด "เริ่มทดสอบ"');if(pose)pose.reset();camLoop();
+    status('จัดให้เห็นทั้งตัวจนป้ายขวาบนเป็นสีเขียว แล้วกด "เริ่มทดสอบ"');if(pose)pose.reset();camLoop();
+    $('full').disabled=false;if(matchMedia('(max-width:900px)').matches)enterLive();
   }catch(e){status(CDN?'เปิดกล้องไม่ได้: '+e.message:'หน้าต่างนี้ของ Claude ไม่อนุญาตให้ใช้กล้อง ใช้ไฟล์เวอร์ชันกล้องสด หรือเลือก "อัปโหลดวิดีโอ"')}
 }
 function stopCam(){
   if(rec)endRec('หยุดโดยผู้ใช้');
   if(cam){cam.getTracks().forEach(t=>t.stop());cam=null;vid.srcObject=null}
-  $('camOn').textContent='เปิดกล้อง';$('flip').disabled=true;$('go').disabled=true;$('hud').hidden=true;
+  $('camOn').textContent='เปิดกล้อง';$('flip').disabled=true;$('go').disabled=true;$('hud').hidden=true;$('fit').hidden=true;$('full').disabled=true;exitLive();
 }
 function camLoop(){
   if(!cam)return;
@@ -265,17 +283,30 @@ function camLoop(){
 }
 $('camOn').addEventListener('click',()=>cam?stopCam():startCam());
 $('flip').addEventListener('click',()=>{facing=facing==='user'?'environment':'user';startCam()});
-$('go').addEventListener('click',()=>{if(rec){endRec('หยุดโดยผู้ใช้');return}startRec()});
+const goFn=()=>{if(!cam||!ready)return;if(rec){endRec('หยุดโดยผู้ใช้');return}startRec()};
+$('go').addEventListener('click',goFn);$('lGo').addEventListener('click',goFn);
+$('lFlip').addEventListener('click',()=>{if(rec)return;facing=facing==='user'?'environment':'user';startCam()});
+$('lExit').addEventListener('click',()=>{if(rec)endRec('หยุดโดยผู้ใช้');exitLive();if(!$('res').hidden)$('res').scrollIntoView({behavior:'smooth'})});
+$('full').addEventListener('click',enterLive);
+function fitCheck(lm){
+  const el=$('fit');el.hidden=false;
+  if(!lm){el.className='fit bad';el.textContent='ไม่พบคน';return false}
+  const v=i=>(lm[i].visibility||0)>.5,inY=i=>lm[i].y>.02&&lm[i].y<.98,inX=i=>lm[i].x>.02&&lm[i].x<.98;
+  const feet=[27,28,29,30].every(i=>v(i)&&inY(i)),head=v(0)&&lm[0].y>.03,side=[11,12,23,24,27,28].every(inX);
+  const ok=feet&&head&&side;el.className='fit '+(ok?'good':'bad');
+  el.textContent=ok?'เห็นเต็มตัว ✓':!feet?'ไม่เห็นเท้า · ถอยกล้องออก':!head?'ไม่เห็นศีรษะ · ถอยกล้องออก':'ตัวชิดขอบ · จัดให้อยู่กลาง';
+  return ok}
 
 function startRec(){
-  frames=[];A=null;$('res').hidden=true;$('scrubWrap').hidden=true;
+  frames=[];A=null;showRes=false;$('res').hidden=true;$('scrubWrap').hidden=true;
   rec={phase:'count',t0:performance.now()+3000,legs:[],run:0,lift:-1,down:0,maxT:+$('maxT').value};
-  $('go').textContent='หยุด';status('เตรียมตัว: ยืนสองขานิ่ง ๆ มือเท้าเอว');
+  setGo('หยุด');status('เตรียมตัว: ยืนสองขานิ่ง ๆ มือเท้าเอว');
 }
 function onCam(r){
   const now=performance.now();
+  fitCheck(r.poseLandmarks);
   if(!rec){const f=raw(0,r.poseLandmarks);draw(f,null,r.image);$('ov').textContent='';
-    $('hud').hidden=!f.ok;if(f.ok)$('hud').innerHTML=`${f1(f.obl)}°<small>เชิงกราน (ดิบ)</small>`;return}
+    if(!showRes){$('hud').hidden=!f.ok;if(f.ok)$('hud').innerHTML=`${f1(f.obl)}°<small>เชิงกราน (ดิบ)</small>`}return}
   if(rec.phase==='count'){const c=Math.ceil((rec.t0-now)/1000);draw(raw(0,r.poseLandmarks),null,r.image);
     if(c>0){$('ov').textContent=c;return}$('ov').textContent='';rec.phase='base';status('ยืนสองขา 2 วินาที แล้วยกขา'+(ST.side==='L'?'ขวา':'ซ้าย')+'ขึ้น')}
   const t=(now-rec.t0)/1000,f=raw(t,r.poseLandmarks);frames.push(f);
@@ -299,7 +330,7 @@ function onCam(r){
   $('hud').innerHTML=rec.phase==='sls'?`${(t-rec.tl).toFixed(1)} s<small>เชิงกราน ${live!=null?f1(live)+'°':'–'}</small>`:`พร้อม<small>รอยกขา</small>`;
 }
 function endRec(why){
-  const fr=frames,n=fr.length;rec=null;$('go').textContent='เริ่มทดสอบ';$('ov').textContent='';
+  const fr=frames,n=fr.length;rec=null;setGo('เริ่มทดสอบ');$('ov').textContent='';
   const fps=n>1?(n-1)/Math.max(.001,fr[n-1].t-fr[0].t):30;
   A=analyze(fr,ST.side,fps);if(!A.err&&A.endBy==='สิ้นสุดวิดีโอ')A.endBy=why;
   if(A.err&&why!=='วางเท้าลง')A.err=why+' · '+A.err;
@@ -405,6 +436,7 @@ function report(){
   if(!A||A.err){status(A?A.err:'');return}
   const side={L:'ซ้าย',R:'ขวา'};
   status(`เสร็จแล้ว · ยืนขา${side[A.stance]} · ${SUP[ST.sup]} · ${A.endBy}`);
+  if(cam){showRes=true;$('hud').hidden=false;$('hud').innerHTML=`${A.time.toFixed(1)} s<small>เชิงกราน P95 ${f1(A.pel.p95)}° · ลำตัว ${f1(A.tr.p95)}° · แกว่ง ${A.sway.sd.toFixed(1)}%</small>`}
   $('vTime').textContent=A.time.toFixed(1)+' s';
   $('vPel').textContent=f1(A.pel.p95)+'°';
   $('vTr').textContent=f1(A.tr.p95)+'°';
