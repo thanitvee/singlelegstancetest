@@ -46,6 +46,11 @@ button:disabled{opacity:.45;cursor:default}
 label.l{font-size:14px;color:var(--mute);display:flex;gap:6px;align-items:center}
 input[type=range]{width:100%;accent-color:var(--y2);min-height:32px}
 .opts{display:grid;gap:10px;margin-top:14px}
+.topact{margin-bottom:12px}
+.hero{width:100%;min-height:64px;border:0;border-radius:18px;background:linear-gradient(180deg,#FFD24A,#FFB300);color:#2B2B2B;font-size:21px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:12px;box-shadow:0 4px 14px rgba(200,130,0,.35)}
+.hero svg{width:30px;height:30px}
+.hero:active{transform:translateY(1px)}
+.hero.on{background:#2B2B2B;color:#FFD24A;box-shadow:none}
 .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
 .row>.k{font-size:14px;color:var(--mute);width:7.5em}
 @media(max-width:600px){.row>.k{width:100%;margin-bottom:-4px}}
@@ -93,6 +98,7 @@ body.live .lbar{display:flex;position:absolute;left:0;right:0;bottom:0;gap:10px;
 <main class="band">
 <section class="work">
   <div class="panel">
+    <div class="topact" id="topCam"><button class="hero" id="camOn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>เปิดกล้อง</span></button></div>
     <div class="stage" id="stage">
       <div class="empty" id="empty">
         <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
@@ -125,7 +131,7 @@ body.live .lbar{display:flex;position:absolute;left:0;right:0;bottom:0;gap:10px;
       <div class="row"><span class="k">การช่วยพยุง</span><div class="seg" id="segSup"><button data-v="0">ไม่ใช้แขนช่วย</button><button data-v="1">เกาะ 1 แขน</button><button data-v="2">เกาะ 2 แขน</button></div></div>
       <div class="row"><span class="k">เวลาสูงสุด</span><div class="seg" id="segMax"><button data-v="30">30 s</button><button data-v="45">45 s</button><button data-v="60">60 s</button></div></div>
       <div class="row" id="rowCam"><span class="k">กล้อง</span>
-        <button id="camOn">เปิดกล้อง</button><button id="flip" disabled>สลับกล้องหน้า/หลัง</button><button id="full" disabled>เต็มจอ</button>
+        <button id="flip" disabled>สลับกล้องหน้า/หลัง</button><button id="full" disabled>เต็มจอ</button>
         <button class="pri" id="go" disabled>เริ่มชุดทดสอบ 3 ครั้ง</button></div>
       <div class="row" id="rowFile" hidden><span class="k">วิดีโอ</span>
         <label class="file">เลือก / ถ่ายวิดีโอ<input id="file" type="file" accept="video/*"></label>
@@ -244,6 +250,7 @@ const SK=[[11,12],[11,23],[12,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32
 let pose=null,ready=false,busy=false,pending=null,vw=0,vh=0,curMC=-1;
 let cam=null,facing='environment',camBusy=false,sess=null,fitOk=false,showRes=false;
 let RES=null,A=null,frames=[],hist=[];
+let crop=null;const srcC=document.createElement('canvas'),sctx=srcC.getContext('2d');
 
 function status(t){$('status').textContent=t;$('lstat').textContent=t}
 function setGo(t){$('go').textContent=t;$('lGo').textContent=t}
@@ -280,7 +287,7 @@ async function initPose(mc){
 function seg(id,key,cb){const g=$(id);const set=v=>{ST[key]=key==='side'||key==='src'?v:+v;for(const b of g.children)b.setAttribute('aria-pressed',b.dataset.v==String(v));cb&&cb()};
   g.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!sess&&!busy)set(b.dataset.v)});set(ST[key])}
 seg('segSide','side');seg('segSup','sup');seg('segMax','max');
-seg('segSrc','src',()=>{$('rowCam').hidden=ST.src!=='cam';$('rowFile').hidden=ST.src!=='file';if(ST.src!=='cam')stopCam();$('scrubWrap').hidden=true;
+seg('segSrc','src',()=>{$('rowCam').hidden=ST.src!=='cam';$('topCam').hidden=ST.src!=='cam';$('rowFile').hidden=ST.src!=='file';if(ST.src!=='cam')stopCam();$('scrubWrap').hidden=true;
   $('emptyTxt').textContent=ST.src==='cam'?'กด "เปิดกล้อง" แล้วจัดให้เห็นทั้งตัว':'เลือกหรือถ่ายวิดีโอเพื่อเริ่ม'});
 initPose(+$('model').value).then(()=>{status('โมเดลพร้อม · '+(ST.src==='cam'?'เปิดกล้องเพื่อเริ่ม':'เลือกวิดีโอเพื่อเริ่ม'));$('run').disabled=!vid.src;$('go').disabled=!cam}).catch(e=>status('โหลดโมเดลไม่สำเร็จ: '+e.message));
 $('model').addEventListener('change',()=>{if(!busy&&!sess){ready=false;initPose(+$('model').value).then(()=>status('เปลี่ยนโมเดลแล้ว')).catch(e=>status(e.message))}});
@@ -374,11 +381,11 @@ async function startCam(){
   stopCam();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('เบราว์เซอร์นี้เปิดกล้องไม่ได้ (ต้องเปิดผ่าน https)');return}
   try{
-    const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:720},height:{ideal:1280}}});
+    const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,aspectRatio:{ideal:9/16},height:{ideal:1280}}});
     if(vid.src&&!vid.srcObject){URL.revokeObjectURL(vid.src);vid.removeAttribute('src')}
     vid.srcObject=st;await vid.play();cam=st;
-    vw=vid.videoWidth;vh=vid.videoHeight;cv.width=vw;cv.height=vh;$('stage').style.aspectRatio=vw+'/'+vh;
-    $('empty').hidden=true;cv.hidden=false;$('flip').disabled=false;$('full').disabled=false;$('go').disabled=!ready;$('camOn').textContent='ปิดกล้อง';
+    setPortrait();
+    $('empty').hidden=true;cv.hidden=false;$('flip').disabled=false;$('full').disabled=false;$('go').disabled=!ready;camBtn(true);
     status('จัดให้เห็นทั้งตัวจนป้ายขวาบนเป็นสีเขียว แล้วกด "เริ่มชุดทดสอบ"');if(pose)pose.reset();camLoop();
     if(matchMedia('(max-width:900px)').matches)enterLive();
   }catch(e){status(CDN?'เปิดกล้องไม่ได้: '+e.message:'หน้าต่างนี้ของ Claude ไม่อนุญาตให้ใช้กล้อง ใช้ไฟล์เวอร์ชันกล้องสด หรือเลือก "อัปโหลดวิดีโอ"')}
@@ -386,11 +393,20 @@ async function startCam(){
 function stopCam(){
   if(sess)finishSession(true);
   if(cam){cam.getTracks().forEach(t=>t.stop());cam=null;vid.srcObject=null}
-  $('camOn').textContent='เปิดกล้อง';$('flip').disabled=true;$('go').disabled=true;$('full').disabled=true;$('hud').hidden=true;$('fit').hidden=true;exitLive();
+  camBtn(false);crop=null;$('flip').disabled=true;$('go').disabled=true;$('full').disabled=true;$('hud').hidden=true;$('fit').hidden=true;exitLive();
 }
+function camBtn(on){$('camOn').querySelector('span').textContent=on?'ปิดกล้อง':'เปิดกล้อง';$('camOn').classList.toggle('on',on)}
+/* always work in portrait: a landscape stream is cropped to a centred 9:16 window */
+function setPortrait(){
+  const W=vid.videoWidth,H=vid.videoHeight;
+  if(W/H>0.6){const cw=Math.round(H*9/16/2)*2;crop={x:Math.round((W-cw)/2),w:cw,h:H};srcC.width=cw;srcC.height=H;vw=cw;vh=H}
+  else{crop=null;vw=W;vh=H}
+  cv.width=vw;cv.height=vh;$('stage').style.aspectRatio=vw+'/'+vh;if(pose)pose.reset();
+}
+vid.addEventListener('resize',()=>{if(cam&&!sess)setPortrait()});
 function camLoop(){
   if(!cam)return;
-  if(ready&&!camBusy&&vid.readyState>=2){camBusy=true;pose.send({image:vid},performance.now()).catch(()=>{}).finally(()=>camBusy=false)}
+  if(ready&&!camBusy&&vid.readyState>=2){camBusy=true;let img=vid;if(crop){sctx.drawImage(vid,crop.x,0,crop.w,crop.h,0,0,crop.w,crop.h);img=srcC}pose.send({image:img},performance.now()).catch(()=>{}).finally(()=>camBusy=false)}
   requestAnimationFrame(camLoop);
 }
 $('camOn').addEventListener('click',()=>cam?stopCam():startCam());
